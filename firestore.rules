@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    // Collection: users
+    // Fields: uid, displayName, email, photoURL, createdAt, preferences
+    //
+    // Collection: tasks
+    // Fields: id, uid, title, description, status, priority, aiPriority, aiReasoning, createdAt, dueDate
+    //
+    // Collection: focus_sessions
+    // Fields: id, uid, startTime, endTime, durationMinutes, taskIds, notes
+    //
+    // Collection: reflections
+    // Fields: id, uid, date, summary, achievements, tomorrowPlan, createdAt
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email']) &&
+             data.uid is string &&
+             data.email is string &&
+             data.email.size() < 256;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['uid', 'title', 'status']) &&
+             data.uid == request.auth.uid &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 200 &&
+             data.status in ['todo', 'in-progress', 'done'];
+    }
+
+    function isValidFocusSession(data) {
+      return data.keys().hasAll(['uid', 'startTime']) &&
+             data.uid == request.auth.uid &&
+             data.startTime is string;
+    }
+
+    function isValidReflection(data) {
+      return data.keys().hasAll(['uid', 'date', 'summary']) &&
+             data.uid == request.auth.uid &&
+             data.date is string &&
+             data.summary is string;
+    }
+
+    // Rules
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && isValidUser(request.resource.data);
+    }
+
+    match /tasks/{taskId} {
+      allow read: if isAuthenticated() && (resource == null || resource.data.uid == request.auth.uid);
+      allow create: if isAuthenticated() && isValidTask(request.resource.data);
+      allow update: if isAuthenticated() && isDocOwner() && isValidTask(request.resource.data);
+      allow delete: if isAuthenticated() && isDocOwner();
+    }
+
+    match /focus_sessions/{sessionId} {
+      allow read: if isAuthenticated() && (resource == null || resource.data.uid == request.auth.uid);
+      allow create: if isAuthenticated() && isValidFocusSession(request.resource.data);
+      allow update: if isAuthenticated() && isDocOwner() && isValidFocusSession(request.resource.data);
+      allow delete: if isAuthenticated() && isDocOwner();
+    }
+
+    match /reflections/{reflectionId} {
+      allow read: if isAuthenticated() && (resource == null || resource.data.uid == request.auth.uid);
+      allow create: if isAuthenticated() && isValidReflection(request.resource.data);
+      allow update: if isAuthenticated() && isDocOwner() && isValidReflection(request.resource.data);
+      allow delete: if isAuthenticated() && isDocOwner();
+    }
+  }
+}
